@@ -57,7 +57,7 @@ your-project/
 
 ```bash
 # 1. clone 这个仓库
-git clone git@github.com:yourname/ai-context.git ~/.ai-context
+git clone git@github.com:XiaoHuZi-design/ai-context.git ~/.ai-context
 
 # 2. 运行一键部署
 cd ~/.ai-context && chmod +x scripts/*.sh
@@ -82,7 +82,7 @@ ai-init /path/to/your-project
 ### 换新电脑
 
 ```bash
-git clone git@github.com:yourname/ai-context.git ~/.ai-context
+git clone git@github.com:XiaoHuZi-design/ai-context.git ~/.ai-context
 cd ~/.ai-context && ./scripts/setup.sh
 # 然后对每个项目重新运行 ai-init 或 ai-sync
 ```
