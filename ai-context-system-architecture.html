@@ -1,0 +1,730 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>AI Context System - 架构设计</title>
+<style>
+  :root {
+    --bg: #0f1117;
+    --surface: #1a1d27;
+    --surface2: #242836;
+    --border: #2e3345;
+    --text: #e4e6ed;
+    --text2: #9da3b4;
+    --accent: #6c8cff;
+    --accent2: #a78bfa;
+    --green: #4ade80;
+    --orange: #fb923c;
+    --pink: #f472b6;
+    --cyan: #22d3ee;
+    --red: #f87171;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: -apple-system, 'Segoe UI', 'Noto Sans SC', sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.7;
+    padding: 2rem;
+    max-width: 1100px;
+    margin: 0 auto;
+  }
+  h1 { font-size: 2rem; margin-bottom: 0.25rem; }
+  .subtitle { color: var(--text2); margin-bottom: 2.5rem; font-size: 1.05rem; }
+  h2 {
+    font-size: 1.35rem;
+    margin: 2.5rem 0 1rem;
+    padding-bottom: 0.5rem;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+  h2 .num {
+    background: var(--accent);
+    color: #fff;
+    width: 28px; height: 28px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.85rem;
+    flex-shrink: 0;
+  }
+  h3 { font-size: 1.1rem; margin: 1.5rem 0 0.5rem; color: var(--accent2); }
+  p { margin-bottom: 0.8rem; color: var(--text2); }
+  p strong { color: var(--text); }
+
+  /* Architecture Diagram */
+  .arch-diagram {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 2rem;
+    margin: 1.5rem 0 2rem;
+    overflow-x: auto;
+  }
+  .arch-layers {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    min-width: 700px;
+  }
+  .arch-layer {
+    display: flex;
+    align-items: stretch;
+    gap: 1rem;
+  }
+  .layer-label {
+    writing-mode: vertical-lr;
+    text-orientation: mixed;
+    transform: rotate(180deg);
+    font-weight: 700;
+    font-size: 0.8rem;
+    letter-spacing: 0.08em;
+    padding: 0.75rem 0.3rem;
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 36px;
+    text-align: center;
+  }
+  .layer-content {
+    flex: 1;
+    display: flex;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+  }
+  .layer-box {
+    flex: 1;
+    min-width: 180px;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 1rem;
+  }
+  .layer-box h4 {
+    font-size: 0.9rem;
+    margin-bottom: 0.4rem;
+  }
+  .layer-box ul {
+    list-style: none;
+    font-size: 0.82rem;
+    color: var(--text2);
+  }
+  .layer-box ul li::before {
+    content: "·";
+    margin-right: 0.4rem;
+    font-weight: bold;
+  }
+
+  .l-global .layer-label { background: rgba(108,140,255,0.15); color: var(--accent); }
+  .l-project .layer-label { background: rgba(167,139,250,0.15); color: var(--accent2); }
+  .l-session .layer-label { background: rgba(74,222,128,0.15); color: var(--green); }
+  .l-sync .layer-label { background: rgba(251,146,60,0.15); color: var(--orange); }
+  .l-tools .layer-label { background: rgba(244,114,182,0.15); color: var(--pink); }
+
+  /* Directory tree */
+  .tree {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 1.5rem 2rem;
+    font-family: 'SF Mono', 'Fira Code', 'Consolas', monospace;
+    font-size: 0.85rem;
+    line-height: 1.9;
+    overflow-x: auto;
+    margin: 1rem 0;
+    white-space: pre;
+  }
+  .tree .dir { color: var(--accent); font-weight: 600; }
+  .tree .file { color: var(--text); }
+  .tree .comment { color: var(--text2); font-style: italic; }
+
+  /* Code blocks */
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 1.25rem 1.5rem;
+    overflow-x: auto;
+    font-size: 0.85rem;
+    line-height: 1.7;
+    margin: 1rem 0;
+    font-family: 'SF Mono', 'Fira Code', 'Consolas', monospace;
+  }
+  pre .cm { color: var(--text2); }
+  pre .kw { color: var(--accent); }
+  pre .str { color: var(--green); }
+  pre .hd { color: var(--orange); font-weight: 600; }
+
+  /* Flow cards */
+  .flow {
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+    flex-wrap: wrap;
+    margin: 1.2rem 0;
+  }
+  .flow-step {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 0.7rem 1rem;
+    font-size: 0.85rem;
+    text-align: center;
+    min-width: 120px;
+  }
+  .flow-step .step-title { font-weight: 600; font-size: 0.8rem; margin-bottom: 0.2rem; }
+  .flow-step .step-desc { color: var(--text2); font-size: 0.78rem; }
+  .flow-arrow { color: var(--text2); font-size: 1.2rem; }
+
+  /* Compatibility table */
+  .compat-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 1rem 0;
+    font-size: 0.88rem;
+  }
+  .compat-table th {
+    background: var(--surface2);
+    padding: 0.7rem 1rem;
+    text-align: left;
+    border-bottom: 2px solid var(--border);
+    font-weight: 600;
+  }
+  .compat-table td {
+    padding: 0.6rem 1rem;
+    border-bottom: 1px solid var(--border);
+    color: var(--text2);
+  }
+  .compat-table tr:hover td { background: var(--surface); }
+  .badge {
+    display: inline-block;
+    padding: 0.15rem 0.5rem;
+    border-radius: 4px;
+    font-size: 0.78rem;
+    font-weight: 600;
+  }
+  .badge-auto { background: rgba(74,222,128,0.15); color: var(--green); }
+  .badge-script { background: rgba(251,146,60,0.15); color: var(--orange); }
+  .badge-manual { background: rgba(167,139,250,0.15); color: var(--accent2); }
+
+  /* Tips */
+  .tip {
+    background: rgba(108,140,255,0.08);
+    border-left: 3px solid var(--accent);
+    border-radius: 0 8px 8px 0;
+    padding: 1rem 1.25rem;
+    margin: 1.2rem 0;
+    font-size: 0.9rem;
+  }
+  .tip-title { font-weight: 600; color: var(--accent); margin-bottom: 0.3rem; }
+
+  .warn {
+    background: rgba(248,113,113,0.08);
+    border-left: 3px solid var(--red);
+    border-radius: 0 8px 8px 0;
+    padding: 1rem 1.25rem;
+    margin: 1.2rem 0;
+    font-size: 0.9rem;
+  }
+  .warn-title { font-weight: 600; color: var(--red); margin-bottom: 0.3rem; }
+</style>
+</head>
+<body>
+
+<h1>AI Context System</h1>
+<p class="subtitle">跨工具、跨设备的 AI 记忆持久化架构设计</p>
+
+<!-- ===== 1. ARCHITECTURE OVERVIEW ===== -->
+<h2><span class="num">1</span> 架构全景</h2>
+
+<p>整个系统分为 <strong>5 层</strong>，从上到下分别是：消费层（各 AI 工具）、同步层（Git）、会话层、项目层、全局层。越往下越稳定，越往上越动态。</p>
+
+<div class="arch-diagram">
+<div class="arch-layers">
+
+  <div class="arch-layer l-tools">
+    <div class="layer-label">消费层</div>
+    <div class="layer-content">
+      <div class="layer-box">
+        <h4 style="color:var(--pink)">Claude Code</h4>
+        <ul>
+          <li>读 ~/.claude/CLAUDE.md (全局)</li>
+          <li>读项目 CLAUDE.md (项目级)</li>
+          <li>内置 memory 系统</li>
+        </ul>
+      </div>
+      <div class="layer-box">
+        <h4 style="color:var(--pink)">Codex</h4>
+        <ul>
+          <li>读项目 AGENTS.md</li>
+          <li>读 codex.md (如有)</li>
+          <li>无内置 memory</li>
+        </ul>
+      </div>
+      <div class="layer-box">
+        <h4 style="color:var(--pink)">Claude Desktop</h4>
+        <ul>
+          <li>Cowork memory 系统</li>
+          <li>读项目 CLAUDE.md</li>
+          <li>跨会话自动保留</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <div class="arch-layer l-sync">
+    <div class="layer-label">同步层</div>
+    <div class="layer-content">
+      <div class="layer-box" style="flex:3">
+        <h4 style="color:var(--orange)">Git 仓库: ai-context (私有)</h4>
+        <ul>
+          <li>所有 context 文件的 single source of truth</li>
+          <li>换电脑只需 git clone → 运行 setup.sh</li>
+          <li>版本历史 = 记忆的演化轨迹</li>
+          <li>定期 commit 保证不丢失</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <div class="arch-layer l-global">
+    <div class="layer-label">全局层</div>
+    <div class="layer-content">
+      <div class="layer-box">
+        <h4 style="color:var(--accent)">identity.md</h4>
+        <ul>
+          <li>角色 & 技术背景</li>
+          <li>语言偏好 (中/英)</li>
+          <li>编码风格 & 约定</li>
+        </ul>
+      </div>
+      <div class="layer-box">
+        <h4 style="color:var(--accent)">feedback.md</h4>
+        <ul>
+          <li>AI 纠正记录</li>
+          <li>验证过的好做法</li>
+          <li>通用规则 & 禁忌</li>
+        </ul>
+      </div>
+      <div class="layer-box">
+        <h4 style="color:var(--accent)">toolchain.md</h4>
+        <ul>
+          <li>常用技术栈速查</li>
+          <li>环境配置要点</li>
+          <li>跨项目通用工具链</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <div class="arch-layer l-project">
+    <div class="layer-label">项目层</div>
+    <div class="layer-content">
+      <div class="layer-box">
+        <h4 style="color:var(--accent2)">architecture.md</h4>
+        <ul>
+          <li>项目架构 & 设计决策</li>
+          <li>目录结构说明</li>
+          <li>核心模块关系</li>
+        </ul>
+      </div>
+      <div class="layer-box">
+        <h4 style="color:var(--accent2)">decisions.md</h4>
+        <ul>
+          <li>技术选型 & 原因</li>
+          <li>已排除的方案</li>
+          <li>已知的坑和限制</li>
+        </ul>
+      </div>
+      <div class="layer-box">
+        <h4 style="color:var(--accent2)">conventions.md</h4>
+        <ul>
+          <li>命名规范</li>
+          <li>代码风格</li>
+          <li>提交/分支约定</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <div class="arch-layer l-session">
+    <div class="layer-label">会话层</div>
+    <div class="layer-content">
+      <div class="layer-box" style="flex:2">
+        <h4 style="color:var(--green)">session.md (核心省 token 机制)</h4>
+        <ul>
+          <li>当前任务目标和进度</li>
+          <li>已完成 / 进行中 / 待办</li>
+          <li>关键决策和上下文</li>
+          <li>需要注意的 TODO 和坑</li>
+        </ul>
+      </div>
+      <div class="layer-box">
+        <h4 style="color:var(--green)">scratchpad.md</h4>
+        <ul>
+          <li>临时笔记</li>
+          <li>调试线索</li>
+          <li>待验证的想法</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+</div>
+</div>
+
+<!-- ===== 2. DIRECTORY STRUCTURE ===== -->
+<h2><span class="num">2</span> 目录结构</h2>
+
+<p>中央仓库（<strong>ai-context</strong>）存放所有全局 context，项目级 context 跟随各项目仓库。</p>
+
+<div class="tree">
+<span class="dir">ai-context/</span>                    <span class="comment"># 私有 Git 仓库，所有全局 context 的 single source of truth</span>
+├── <span class="dir">global/</span>                      <span class="comment"># 全局层 —— 不随项目变化</span>
+│   ├── <span class="file">identity.md</span>              <span class="comment"># 你是谁、怎么工作、语言偏好</span>
+│   ├── <span class="file">feedback.md</span>              <span class="comment"># AI 纠正记录 & 经验规则</span>
+│   ├── <span class="file">toolchain.md</span>             <span class="comment"># 技术栈、环境、常用工具速查</span>
+│   └── <span class="file">snippets.md</span>              <span class="comment"># 高频复用的代码模式 / prompt 片段</span>
+│
+├── <span class="dir">templates/</span>                   <span class="comment"># 项目级 context 模板</span>
+│   ├── <span class="file">CLAUDE.md.tpl</span>            <span class="comment"># → 项目 CLAUDE.md 模板</span>
+│   ├── <span class="file">AGENTS.md.tpl</span>            <span class="comment"># → Codex AGENTS.md 模板</span>
+│   └── <span class="file">session.md.tpl</span>           <span class="comment"># → 会话状态模板</span>
+│
+├── <span class="dir">scripts/</span>                     <span class="comment"># 自动化脚本</span>
+│   ├── <span class="file">setup.sh</span>                 <span class="comment"># 新电脑一键部署：创建符号链接、安装 hooks</span>
+│   ├── <span class="file">sync-to-project.sh</span>      <span class="comment"># 把全局 context 注入到指定项目</span>
+│   └── <span class="file">save-session.sh</span>         <span class="comment"># 快捷保存会话状态并 commit</span>
+│
+└── <span class="file">README.md</span>                   <span class="comment"># 这套系统的使用说明</span>
+
+
+<span class="comment"># 每个项目仓库内的结构：</span>
+<span class="dir">your-project/</span>
+├── <span class="dir">.ai/</span>                         <span class="comment"># 项目级 AI context（加入 .gitignore 或提交均可）</span>
+│   ├── <span class="file">architecture.md</span>          <span class="comment"># 项目架构、模块关系、数据流</span>
+│   ├── <span class="file">decisions.md</span>             <span class="comment"># 技术选型 ADR (Architecture Decision Records)</span>
+│   ├── <span class="file">conventions.md</span>           <span class="comment"># 编码规范、命名约定</span>
+│   ├── <span class="file">session.md</span>               <span class="comment"># 当前会话状态（最重要的省 token 机制）</span>
+│   └── <span class="file">scratchpad.md</span>            <span class="comment"># 临时笔记、调试线索</span>
+│
+├── <span class="file">CLAUDE.md</span>                    <span class="comment"># Claude Code / Desktop 读取入口</span>
+└── <span class="file">AGENTS.md</span>                    <span class="comment"># Codex 读取入口</span>
+</div>
+
+<!-- ===== 3. EACH LAYER DETAIL ===== -->
+<h2><span class="num">3</span> 各层详解</h2>
+
+<h3>3.1 全局层 —— identity.md 示例</h3>
+<pre>
+<span class="hd"># Identity</span>
+
+<span class="hd">## 角色</span>
+全栈开发者，同时维护多个项目（Web/App/工具/C++/Python）。
+个人开发者，不需要团队协作相关的建议。
+
+<span class="hd">## 语言偏好</span>
+- 对话用中文
+- 代码注释、commit message、变量命名用英文
+- 文档双语均可，视项目而定
+
+<span class="hd">## 编码风格</span>
+- 偏好简洁实用，不要过度抽象
+- 优先选择成熟稳定的库，不追新
+- 错误处理要完整，不要忽略 edge case
+- 命名要语义化，宁长勿短
+
+<span class="hd">## AI 协作偏好</span>
+- 给方案时先说结论，再展开细节
+- 代码改动要说明改了什么、为什么改
+- 不要自作主张删除已有代码，不确定的先问
+- 省 token：恢复上下文时先读 session.md，不要扫描全项目
+</pre>
+
+<h3>3.2 全局层 —— feedback.md 示例</h3>
+<pre>
+<span class="hd"># AI Feedback & Rules</span>
+
+<span class="hd">## 代码生成</span>
+- 不要用 any 类型，宁可写 unknown + 类型守卫
+- async 函数统一用 await，不要混用 .then()
+- React 组件用 function 声明，不要用 arrow function export
+- Python 类型标注是必须的，不是可选的
+
+<span class="hd">## 行为规则</span>
+- 改文件前先确认改的范围，不要动不相关的代码
+- 生成测试用例时要包含边界情况
+- 遇到不确定的 API 变更，先查文档确认再改
+- commit message 格式：type(scope): description
+
+<span class="hd">## 确认有效的做法</span>
+- 复杂重构分步做：先提 plan，确认后再动手
+- 数据库迁移先写回滚脚本
+- 前端状态管理用 zustand 而不是 redux（经验证更适合我的项目规模）
+</pre>
+
+<h3>3.3 项目层 —— CLAUDE.md 入口文件</h3>
+<pre>
+<span class="cm"># 这个文件是 Claude Code / Desktop 的入口</span>
+<span class="cm"># 它引用全局 context + 项目 context，避免重复维护</span>
+
+<span class="hd"># Project: MyApp</span>
+
+<span class="hd">## 全局上下文</span>
+请先阅读以下全局规则（位于 ~/.ai-context/global/）：
+- identity.md：我的身份和偏好
+- feedback.md：AI 行为规则
+- toolchain.md：技术栈速查
+
+<span class="hd">## 项目概述</span>
+React Native 移动应用，后端 FastAPI + PostgreSQL。
+目标用户：个人记账，核心功能是自动分类和预算追踪。
+
+<span class="hd">## 关键文件</span>
+- src/api/ → 后端接口
+- src/screens/ → 前端页面
+- src/stores/ → 状态管理 (zustand)
+- prisma/schema.prisma → 数据模型
+
+<span class="hd">## 项目规范</span>
+详见 .ai/conventions.md
+
+<span class="hd">## 当前状态</span>
+详见 .ai/session.md（每次启动必读）
+</pre>
+
+<h3>3.4 会话层 —— session.md（省 token 的核心）</h3>
+<pre>
+<span class="hd"># Session State</span>
+<span class="cm">Last updated: 2026-05-04 15:30</span>
+
+<span class="hd">## 当前任务</span>
+<span class="kw">目标：</span>实现交易自动分类功能
+<span class="kw">分支：</span>feat/auto-categorize
+
+<span class="hd">## 进度</span>
+<span class="str">[x] 分类模型定义 (src/models/category.py)</span>
+<span class="str">[x] 分类规则引擎 (src/services/categorizer.py)</span>
+<span class="str">[x] API 端点 POST /api/transactions/categorize</span>
+[ ] 前端分类结果展示页面
+[ ] 测试用例补充
+[ ] 分类准确率低于 80% 时的回退逻辑
+
+<span class="hd">## 关键决策</span>
+- 用规则引擎而非 ML，因为数据量太小
+- 规则优先级：用户自定义规则 > 关键词匹配 > 商户名匹配
+- 未匹配的交易标记为 "uncategorized"，不猜测
+
+<span class="hd">## 需要注意</span>
+- categorizer.py 第 87 行有个 TODO：需要处理外币交易
+- test fixtures 里的 mock 数据还没更新到新的 schema
+- 前端那边 CategoryPicker 组件已有，可复用
+
+<span class="hd">## 下次启动后第一件事</span>
+从「前端分类结果展示页面」开始，先看 src/screens/TransactionDetail.tsx
+</pre>
+
+<!-- ===== 4. WORKFLOW ===== -->
+<h2><span class="num">4</span> 日常工作流</h2>
+
+<h3>4.1 开始工作</h3>
+<div class="flow">
+  <div class="flow-step"><div class="step-title">启动 AI 工具</div><div class="step-desc">Claude Code / Codex / Desktop</div></div>
+  <div class="flow-arrow">&rarr;</div>
+  <div class="flow-step"><div class="step-title">AI 读取入口</div><div class="step-desc">CLAUDE.md 或 AGENTS.md</div></div>
+  <div class="flow-arrow">&rarr;</div>
+  <div class="flow-step"><div class="step-title">跟踪引用</div><div class="step-desc">自动读 session.md</div></div>
+  <div class="flow-arrow">&rarr;</div>
+  <div class="flow-step"><div class="step-title">恢复上下文</div><div class="step-desc">知道从哪接着干</div></div>
+  <div class="flow-arrow">&rarr;</div>
+  <div class="flow-step" style="border-color:var(--green)"><div class="step-title" style="color:var(--green)">直接继续工作</div><div class="step-desc">无需重读全项目</div></div>
+</div>
+
+<h3>4.2 中断/收工</h3>
+<div class="flow">
+  <div class="flow-step"><div class="step-title">告诉 AI</div><div class="step-desc">"更新 session.md"</div></div>
+  <div class="flow-arrow">&rarr;</div>
+  <div class="flow-step"><div class="step-title">AI 写入进度</div><div class="step-desc">自动总结当前状态</div></div>
+  <div class="flow-arrow">&rarr;</div>
+  <div class="flow-step"><div class="step-title">提交 context</div><div class="step-desc">git commit &amp; push</div></div>
+  <div class="flow-arrow">&rarr;</div>
+  <div class="flow-step" style="border-color:var(--green)"><div class="step-title" style="color:var(--green)">安全中断</div><div class="step-desc">任何设备可恢复</div></div>
+</div>
+
+<h3>4.3 换电脑</h3>
+<div class="flow">
+  <div class="flow-step"><div class="step-title">git clone</div><div class="step-desc">ai-context 仓库</div></div>
+  <div class="flow-arrow">&rarr;</div>
+  <div class="flow-step"><div class="step-title">运行 setup.sh</div><div class="step-desc">创建符号链接</div></div>
+  <div class="flow-arrow">&rarr;</div>
+  <div class="flow-step" style="border-color:var(--green)"><div class="step-title" style="color:var(--green)">完成</div><div class="step-desc">全局 context 就绪</div></div>
+</div>
+
+<div class="tip">
+  <div class="tip-title">省 token 的关键口诀</div>
+  <p style="color:var(--text);margin:0">每次中断前说一句 <strong>"更新 session.md 并总结当前进度"</strong>，下次启动时 AI 只需读一个文件就能恢复所有上下文。一条精准的自然语言总结，抵得上重新扫描 20 个源代码文件。</p>
+</div>
+
+<!-- ===== 5. CROSS-TOOL COMPATIBILITY ===== -->
+<h2><span class="num">5</span> 跨工具兼容方案</h2>
+
+<table class="compat-table">
+<thead>
+<tr>
+  <th>机制</th>
+  <th>Claude Code</th>
+  <th>Codex</th>
+  <th>Claude Desktop</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><strong>全局 context</strong></td>
+  <td>~/.claude/CLAUDE.md <span class="badge badge-auto">原生</span></td>
+  <td>需手动引用 <span class="badge badge-manual">手动</span></td>
+  <td>内置 memory <span class="badge badge-auto">原生</span></td>
+</tr>
+<tr>
+  <td><strong>项目入口</strong></td>
+  <td>CLAUDE.md <span class="badge badge-auto">原生</span></td>
+  <td>AGENTS.md <span class="badge badge-script">脚本同步</span></td>
+  <td>CLAUDE.md <span class="badge badge-auto">原生</span></td>
+</tr>
+<tr>
+  <td><strong>会话恢复</strong></td>
+  <td>.ai/session.md <span class="badge badge-auto">引用即读</span></td>
+  <td>.ai/session.md <span class="badge badge-auto">引用即读</span></td>
+  <td>.ai/session.md <span class="badge badge-auto">引用即读</span></td>
+</tr>
+<tr>
+  <td><strong>反馈积累</strong></td>
+  <td>全局 feedback.md <span class="badge badge-auto">原生</span></td>
+  <td>AGENTS.md 内嵌 <span class="badge badge-script">脚本同步</span></td>
+  <td>内置 memory <span class="badge badge-auto">原生</span></td>
+</tr>
+<tr>
+  <td><strong>新电脑部署</strong></td>
+  <td colspan="3" style="text-align:center">git clone + setup.sh 一键完成 <span class="badge badge-script">脚本</span></td>
+</tr>
+</tbody>
+</table>
+
+<h3>sync-to-project.sh 核心逻辑</h3>
+<pre>
+<span class="cm">#!/bin/bash</span>
+<span class="cm"># 用法: ./sync-to-project.sh /path/to/your-project</span>
+
+PROJECT_DIR="$1"
+CONTEXT_DIR="$(dirname "$0")/.."
+
+<span class="cm"># 1. 确保项目有 .ai/ 目录</span>
+mkdir -p "$PROJECT_DIR/.ai"
+
+<span class="cm"># 2. 从模板生成 CLAUDE.md（如果不存在）</span>
+<span class="kw">if</span> [ ! -f "$PROJECT_DIR/CLAUDE.md" ]; <span class="kw">then</span>
+  cp "$CONTEXT_DIR/templates/CLAUDE.md.tpl" "$PROJECT_DIR/CLAUDE.md"
+  echo <span class="str">"Created CLAUDE.md from template"</span>
+<span class="kw">fi</span>
+
+<span class="cm"># 3. 生成 AGENTS.md (Codex 兼容)</span>
+<span class="cm">#    策略：把全局 context 精华 + CLAUDE.md 合并输出</span>
+{
+  echo <span class="str">"# Global Context"</span>
+  echo ""
+  cat "$CONTEXT_DIR/global/identity.md"
+  echo ""
+  cat "$CONTEXT_DIR/global/feedback.md"
+  echo ""
+  echo <span class="str">"# Project Context"</span>
+  echo ""
+  cat "$PROJECT_DIR/CLAUDE.md"
+} > "$PROJECT_DIR/AGENTS.md"
+
+echo <span class="str">"Synced AGENTS.md for Codex compatibility"</span>
+
+<span class="cm"># 4. 初始化 session.md（如果不存在）</span>
+<span class="kw">if</span> [ ! -f "$PROJECT_DIR/.ai/session.md" ]; <span class="kw">then</span>
+  cp "$CONTEXT_DIR/templates/session.md.tpl" "$PROJECT_DIR/.ai/session.md"
+  echo <span class="str">"Created session.md from template"</span>
+<span class="kw">fi</span>
+</pre>
+
+<h3>setup.sh —— 新电脑一键部署</h3>
+<pre>
+<span class="cm">#!/bin/bash</span>
+<span class="cm"># 新电脑执行一次，建立全局 context 链接</span>
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+CONTEXT_DIR="$(dirname "$SCRIPT_DIR")"
+
+<span class="cm"># 1. Claude Code 全局 context</span>
+mkdir -p ~/.claude
+<span class="kw">ln -sf</span> "$CONTEXT_DIR/global/identity.md" ~/.claude/.identity
+<span class="cm"># 生成 ~/.claude/CLAUDE.md</span>
+cat > ~/.claude/CLAUDE.md << <span class="str">EOF</span>
+<span class="str"># Global AI Context</span>
+<span class="str">## 身份与偏好</span>
+<span class="str">$(cat $CONTEXT_DIR/global/identity.md)</span>
+
+<span class="str">## AI 行为规则</span>
+<span class="str">$(cat $CONTEXT_DIR/global/feedback.md)</span>
+
+<span class="str">## 技术栈</span>
+<span class="str">$(cat $CONTEXT_DIR/global/toolchain.md)</span>
+<span class="str">EOF</span>
+
+echo <span class="str">"Global context deployed to ~/.claude/CLAUDE.md"</span>
+echo <span class="str">"Done! Run sync-to-project.sh for each active project."</span>
+</pre>
+
+<!-- ===== 6. MAINTENANCE ===== -->
+<h2><span class="num">6</span> 维护策略</h2>
+
+<h3>什么时候更新哪一层</h3>
+<table class="compat-table">
+<thead>
+<tr><th>触发事件</th><th>更新什么</th><th>频率</th></tr>
+</thead>
+<tbody>
+<tr><td>纠正了 AI 一个错误</td><td>global/feedback.md</td><td>随时</td></tr>
+<tr><td>发现 AI 做得特别好</td><td>global/feedback.md（确认有效的做法）</td><td>随时</td></tr>
+<tr><td>工作中断/收工</td><td>.ai/session.md</td><td>每次中断</td></tr>
+<tr><td>做了重要技术决策</td><td>.ai/decisions.md</td><td>发生时</td></tr>
+<tr><td>项目架构有变化</td><td>.ai/architecture.md</td><td>低频</td></tr>
+<tr><td>换了新技术/工具</td><td>global/toolchain.md</td><td>低频</td></tr>
+<tr><td>角色或偏好变化</td><td>global/identity.md</td><td>极少</td></tr>
+</tbody>
+</table>
+
+<div class="warn">
+  <div class="warn-title">避免的陷阱</div>
+  <p style="color:var(--text);margin:0"><strong>不要把整段对话存进 context。</strong> Context 的价值在于压缩比——用 5 行自然语言总结替代 500 行代码扫描。存原始对话不但浪费 token，AI 还难以从中提取有用信息。只存<strong>结论、规则、决策</strong>。</p>
+</div>
+
+<!-- ===== 7. QUICK START ===== -->
+<h2><span class="num">7</span> 快速开始清单</h2>
+
+<div style="background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:1.5rem;margin:1rem 0;">
+<p style="color:var(--text);font-size:0.95rem;line-height:2;">
+<strong>Step 1</strong> &mdash; 创建私有 Git 仓库 <code>ai-context</code>，按上面的目录结构初始化<br>
+<strong>Step 2</strong> &mdash; 填写 global/identity.md（你是谁、怎么工作）<br>
+<strong>Step 3</strong> &mdash; 填写 global/feedback.md（已有的 AI 使用经验）<br>
+<strong>Step 4</strong> &mdash; 运行 setup.sh 部署到 ~/.claude/<br>
+<strong>Step 5</strong> &mdash; 对每个活跃项目运行 sync-to-project.sh<br>
+<strong>Step 6</strong> &mdash; 养成习惯：中断前让 AI 更新 session.md<br>
+<strong>Step 7</strong> &mdash; 定期 git commit &amp; push（可设 cron 自动提交）
+</p>
+</div>
+
+<div class="tip">
+  <div class="tip-title">最小可用版本</div>
+  <p style="color:var(--text);margin:0">如果觉得完整架构太重，可以先只做两件事：<strong>1) 写一个 global/identity.md 部署到 ~/.claude/CLAUDE.md</strong>，<strong>2) 每个项目加一个 .ai/session.md 并养成中断前更新的习惯</strong>。这两步就能解决 80% 的 token 浪费问题。</p>
+</div>
+
+</body>
+</html>
